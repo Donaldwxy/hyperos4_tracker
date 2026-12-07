@@ -1,0 +1,35 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+*.lock
+!pubspec.lock
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 明确不许入库的二进制与产物（旧仓库曾把 gh 安装包和 APK 提交进去）
+*.deb
+*.tar.gz
+*.apk
+*.aab
+*.apk.idsig
+gh_2.50.0_linux_amd64/
+test_file.txt
+
+# Android
+android/.gradle/
+android/local.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
