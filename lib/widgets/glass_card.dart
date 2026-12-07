@@ -79,7 +79,7 @@ class InlineSwitch extends StatelessWidget {
                 Text(title,
                     style: const TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w650,
+                        fontWeight: FontWeight.w600,
                         color: kInk)),
                 const SizedBox(height: 3),
                 Text(description,

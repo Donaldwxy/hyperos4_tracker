@@ -25,7 +25,7 @@ App 立刻保存：连接中的蓝牙设备快照 + 系统缓存位置
 | --- | --- |
 | `lib/main.dart` | App 壳：生命周期触发、记录完成后才启动 10 秒退出 |
 | `lib/providers/location_provider.dart` | 断连记录主流程：缓存优先 + 精修 + 硬超时 |
-| `lib/services/device_snapshot.dart` | 连接中设备快照（`connectedSystemDevices`） |
+| `lib/services/device_snapshot.dart` | 连接中设备快照（`systemDevices`） |
 | `lib/providers/settings_provider.dart` | 两个开关 + 精度 + 地区 |
 | `lib/database_helper.dart` | sqflite v2：记录含 `devices_json` / `location_source` |
 | `lib/screens/home_screen.dart` | 记录列表：坐标 + 连接设备 + 与上次对比的「已断开」 |
@@ -71,5 +71,5 @@ flutter run
 ## 待真机验证
 
 - HyperOS 对自动化拉起、后台定位的额外限制；
-- `connectedSystemDevices` 是否覆盖你的耳机所用的蓝牙协议（BLE 通常可以，经典音频需实机确认）；
+- `systemDevices` 是否覆盖你的耳机所用的蓝牙协议（BLE 通常可以，经典音频需实机确认）；
 - 连续断连的去重间隔（目前 2 秒）。

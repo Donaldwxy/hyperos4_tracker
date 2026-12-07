@@ -62,7 +62,7 @@ class DeviceSnapshot {
       if (FlutterBluePlus.adapterStateNow != BluetoothAdapterState.on) {
         return const DeviceSnapshot(devices: []);
       }
-      final connected = await FlutterBluePlus.connectedSystemDevices
+      final connected = await FlutterBluePlus.systemDevices(const [])
           .timeout(const Duration(seconds: 3), onTimeout: () => <BluetoothDevice>[]);
       final devices = connected
           .map((d) => ConnectedDevice(

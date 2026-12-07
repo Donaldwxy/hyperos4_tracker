@@ -24,7 +24,7 @@ class HomeScreen extends StatelessWidget {
         elevation: 0,
         title: Text(mainland ? '断连记录' : 'Disconnect log',
             style: const TextStyle(
-                fontSize: 24, fontWeight: FontWeight.w720, color: kInk)),
+                fontSize: 24, fontWeight: FontWeight.w700, color: kInk)),
         actions: [
           _icon(Icons.my_location, '记录', () => location.record()),
           _icon(Icons.calendar_today, '按日期', () => _pickDate(context)),
@@ -92,7 +92,7 @@ class HomeScreen extends StatelessWidget {
               Text(mainland ? '最近记录' : 'Recent records',
                   style: const TextStyle(
                       fontSize: 11.5,
-                      fontWeight: FontWeight.w650,
+                      fontWeight: FontWeight.w600,
                       color: kInkSoft)),
               Container(
                 padding:
@@ -202,7 +202,7 @@ class HomeScreen extends StatelessWidget {
                   Text(location.formatTime(record, mainland),
                       style: const TextStyle(
                           fontSize: 14,
-                          fontWeight: FontWeight.w650,
+                          fontWeight: FontWeight.w600,
                           color: kInk)),
                   const SizedBox(height: 3),
                   Text(coordText,

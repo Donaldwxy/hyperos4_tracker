@@ -15,7 +15,7 @@
 ## 实际调用
 
 ```dart
-FlutterBluePlus.connectedSystemDevices
+FlutterBluePlus.systemDevices
 ```
 
 - 返回**系统当前连接的设备**，包括其他 App 建立的连接，不只是本 App 的；
@@ -34,5 +34,5 @@ FlutterBluePlus.connectedSystemDevices
 ## 已知限制
 
 1. 配对列表不等于「在附近」，本方案不试图判断距离；
-2. 经典蓝牙音频（A2DP / HEADSET）是否出现在 `connectedSystemDevices` 需真机确认。如果没有，补一个 MethodChannel 调 `BluetoothManager.getConnectedDevices(BluetoothProfile.HEADSET)` 即可，不影响其余逻辑；
+2. 经典蓝牙音频（A2DP / HEADSET）是否出现在 `systemDevices` 需真机确认。如果没有，补一个 MethodChannel 调 `BluetoothManager.getConnectedDevices(BluetoothProfile.HEADSET)` 即可，不影响其余逻辑；
 3. 如果连续两次断连发生在 2 秒去重窗口内，只会留下一条记录，短时断连的对比可能丢失。

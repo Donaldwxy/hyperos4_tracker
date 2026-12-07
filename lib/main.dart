@@ -192,7 +192,7 @@ class _Dock extends StatelessWidget {
               Text(mainland ? '时区: CST' : 'Timezone: CST',
                   style: const TextStyle(
                       fontSize: 12.5,
-                      fontWeight: FontWeight.w650,
+                      fontWeight: FontWeight.w600,
                       color: Color(0xFF35544F))),
               const Text('Powered By Donald.Wei',
                   style: TextStyle(fontSize: 10, color: Color(0xFF879A96))),

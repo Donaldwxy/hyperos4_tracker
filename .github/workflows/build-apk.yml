@@ -31,7 +31,9 @@ jobs:
       # 仓库是手写工程，缺 Gradle wrapper / 启动图标等模板文件。
       # flutter create 在已有项目上只补齐缺失文件，不覆盖现有文件。
       - name: Repair missing Android scaffolding
-        run: flutter create --platforms=android --org com.wxy --project-name hyperos4_tracker --no-pub .
+        run: |
+          flutter create --platforms=android --org com.wxy --project-name hyperos4_tracker --no-pub .
+          rm -f test/widget_test.dart
 
       - name: Get dependencies
         run: flutter pub get
