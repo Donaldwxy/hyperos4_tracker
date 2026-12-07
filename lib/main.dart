@@ -7,10 +7,8 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 
 import 'database_helper.dart';
-import 'providers/bluetooth_provider.dart';
 import 'providers/location_provider.dart';
 import 'providers/settings_provider.dart';
-import 'screens/bluetooth_screen.dart';
 import 'screens/home_screen.dart';
 import 'widgets/glass_card.dart';
 
@@ -23,14 +21,15 @@ Future<void> main() async {
   await settings.load();
   final location = LocationProvider();
   await location.load();
-  final bluetooth = BluetoothProvider();
+
+  // 首次手动打开时申请一次权限；自动化路径不会弹框。
+  location.requestPermissionsOnce();
 
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider.value(value: location),
-        ChangeNotifierProvider.value(value: bluetooth),
       ],
       child: const MyApp(),
     ),
@@ -63,7 +62,7 @@ class MyApp extends StatelessWidget {
   }
 }
 
-/// 应用外壳：持有生命周期监听、10 秒自动退出、两个页面与底部 Dock。
+/// 应用外壳：生命周期触发记录；退出计时器只在记录完成后启动。
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -72,67 +71,45 @@ class AppShell extends StatefulWidget {
 }
 
 class AppShellState extends State<AppShell> with WidgetsBindingObserver {
-  int _page = 0;
   Timer? _exitTimer;
-  bool _armed = false;
-  bool _didInitialRecord = false;
-  DateTime _lastRecordAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastTriggerAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final settings = context.read<SettingsProvider>();
-      if (settings.inactivityTimeoutEnabled) _armTimer();
-    // 冷启动首次定位：自动化从“未运行”拉起时也必须记一条。
-    // 用时间戳去重，避免冷启动时 postFrameCallback 与 resumed 各记一条。
-    final now = DateTime.now();
-    if (settings.recordOnForegroundEnabled &&
-        !_didInitialRecord &&
-        now.difference(_lastRecordAt) > const Duration(seconds: 2)) {
-      _didInitialRecord = true;
-      _lastRecordAt = now;
-      context.read<LocationProvider>().record(showErrors: false);
-    }
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _triggerRecord());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed || !mounted) return;
+    if (state == AppLifecycleState.resumed && mounted) _triggerRecord();
+  }
+
+  void _triggerRecord() {
+    final now = DateTime.now();
+    // 2 秒去重：避免冷启动时 postFrameCallback 与 resumed 各记一次。
+    if (now.difference(_lastTriggerAt) < const Duration(seconds: 2)) return;
+    _lastTriggerAt = now;
+
     final settings = context.read<SettingsProvider>();
-    if (settings.inactivityTimeoutEnabled) _armTimer();
-    // 从后台回前台（包括自动化再次拉起）：补记一条，2 秒内去重。
-    if (settings.recordOnForegroundEnabled) {
-      final now = DateTime.now();
-      if (now.difference(_lastRecordAt) > const Duration(seconds: 2)) {
-        _lastRecordAt = now;
-        context.read<LocationProvider>().record(showErrors: false);
-      }
-    }
+    final pending = context.read<LocationProvider>().record(showErrors: false);
+    pending.whenComplete(() {
+      if (!mounted) return;
+      if (settings.inactivityTimeoutEnabled) _armTimer();
+    });
   }
 
   void _armTimer() {
     _exitTimer?.cancel();
-    _armed = true;
     _exitTimer = Timer(const Duration(seconds: 10), () {
       if (mounted) exit(0);
     });
   }
 
   void _onInteraction([_]) {
-    if (_armed) _armTimer();
-  }
-
-  void _toggleTimer(bool enabled) {
-    if (enabled) {
+    if (_exitTimer != null && context.read<SettingsProvider>().inactivityTimeoutEnabled) {
       _armTimer();
-    } else {
-      _exitTimer?.cancel();
-      _armed = false;
     }
   }
 
@@ -141,11 +118,6 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _exitTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
-  }
-
-  void _setPage(int index) {
-    setState(() => _page = index);
-    if (index == 1) context.read<BluetoothProvider>().load();
   }
 
   @override
@@ -167,22 +139,15 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            SafeArea(
-              child: IndexedStack(
-                index: _page,
-                children: const [HomeScreen(), BluetoothScreen()],
-              ),
-            ),
+            const SafeArea(child: HomeScreen()),
             Positioned(
               left: 16,
               right: 16,
               bottom: 14,
               child: _Dock(
-                page: _page,
                 mainland: mainland,
                 loading: location.isLoading,
                 onRecord: () => location.record(),
-                onTogglePage: () => _setPage(_page == 0 ? 1 : 0),
               ),
             ),
           ],
@@ -193,18 +158,14 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
 }
 
 class _Dock extends StatelessWidget {
-  final int page;
   final bool mainland;
   final bool loading;
   final VoidCallback onRecord;
-  final VoidCallback onTogglePage;
 
   const _Dock({
-    required this.page,
     required this.mainland,
     required this.loading,
     required this.onRecord,
-    required this.onTogglePage,
   });
 
   @override
@@ -224,12 +185,7 @@ class _Dock extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          _roundButton(
-            icon: page == 0 ? Icons.bluetooth : Icons.location_on,
-            dark: true,
-            tooltip: page == 0 ? '蓝牙设备' : '位置记录',
-            onPressed: onTogglePage,
-          ),
+          const SizedBox(width: 46),
           Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -239,38 +195,24 @@ class _Dock extends StatelessWidget {
                       fontWeight: FontWeight.w650,
                       color: Color(0xFF35544F))),
               const Text('Powered By Donald.Wei',
-                  style: TextStyle(
-                      fontSize: 10, color: Color(0xFF879A96))),
+                  style: TextStyle(fontSize: 10, color: Color(0xFF879A96))),
             ],
           ),
-          _roundButton(
-            icon: loading ? Icons.hourglass_top : Icons.my_location,
-            dark: false,
-            tooltip: mainland ? '记录当前位置' : 'Record location',
-            onPressed: onRecord,
+          SizedBox(
+            width: 46,
+            height: 46,
+            child: Material(
+              color: kMintSoft,
+              shape: const CircleBorder(),
+              child: IconButton(
+                icon: Icon(loading ? Icons.hourglass_top : Icons.my_location,
+                    color: kInk),
+                tooltip: mainland ? '记录当前位置' : 'Record location',
+                onPressed: onRecord,
+              ),
+            ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _roundButton({
-    required IconData icon,
-    required bool dark,
-    required String tooltip,
-    required VoidCallback onPressed,
-  }) {
-    return SizedBox(
-      width: 46,
-      height: 46,
-      child: Material(
-        color: dark ? const Color(0xFF354745) : kMintSoft,
-        shape: const CircleBorder(),
-        child: IconButton(
-          icon: Icon(icon, color: dark ? const Color(0xFFEAF6F2) : kInk),
-          tooltip: tooltip,
-          onPressed: onPressed,
-        ),
       ),
     );
   }

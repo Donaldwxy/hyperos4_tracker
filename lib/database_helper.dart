@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/location_record.dart';
 
-/// 本地位置台账。表结构与 traceapk@v1 一致，保持数据格式兼容。
+/// 本地断连台账。v2 增加设备快照与定位来源，兼容 v1 旧库。
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
   static Database? _database;
@@ -19,8 +19,9 @@ class DatabaseHelper {
     final dbPath = await getDatabasesPath();
     return openDatabase(
       join(dbPath, filePath),
-      version: 1,
+      version: 2,
       onCreate: _createDB,
+      onUpgrade: _upgradeDB,
     );
   }
 
@@ -30,23 +31,67 @@ class DatabaseHelper {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         timestamp TEXT NOT NULL,
         latitude REAL NOT NULL,
-        longitude REAL NOT NULL
+        longitude REAL NOT NULL,
+        devices_json TEXT NOT NULL DEFAULT '',
+        location_source TEXT NOT NULL DEFAULT 'gps',
+        position_time TEXT
       )
     ''');
   }
 
+  Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await _addColumnIfMissing(db, "ALTER TABLE records ADD COLUMN devices_json TEXT NOT NULL DEFAULT ''");
+      await _addColumnIfMissing(db, "ALTER TABLE records ADD COLUMN location_source TEXT NOT NULL DEFAULT 'gps'");
+      await _addColumnIfMissing(db, 'ALTER TABLE records ADD COLUMN position_time TEXT');
+    }
+  }
+
+  Future<void> _addColumnIfMissing(Database db, String sql) async {
+    try {
+      await db.execute(sql);
+    } on DatabaseException catch (e) {
+      if (!e.isDuplicateColumnError()) rethrow;
+    }
+  }
+
   Future<LocationRecord> create(LocationRecord record) async {
     final db = await database;
-    final id = await db.insert('records', record.toMap());
+    final id = await db.insert('records', record.toMap()..remove('id'));
     return LocationRecord(
       id: id,
       timestamp: record.timestamp,
       latitude: record.latitude,
       longitude: record.longitude,
+      devicesJson: record.devicesJson,
+      locationSource: record.locationSource,
+      positionTime: record.positionTime,
     );
   }
 
-  Future<List<LocationRecord>> getRecentRecords({int limit = 10}) async {
+  /// 先用缓存位置落库，拿到新定位后原地更新同一条记录。
+  Future<void> updatePosition(
+    int id, {
+    required double latitude,
+    required double longitude,
+    required String positionTime,
+    required String source,
+  }) async {
+    final db = await database;
+    await db.update(
+      'records',
+      {
+        'latitude': latitude,
+        'longitude': longitude,
+        'position_time': positionTime,
+        'location_source': source,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<List<LocationRecord>> getRecentRecords({int limit = 100}) async {
     final db = await database;
     final rows = await db.query(
       'records',

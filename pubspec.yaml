@@ -1,5 +1,5 @@
 name: hyperos4_tracker
-description: "蓝牙断连地点记录 + 已配对/已连接蓝牙设备列表 · HyperOS 4 干净基线"
+description: "蓝牙断连地点记录 + 触发瞬间连接中的设备快照 · HyperOS 4 干净基线"
 publish_to: 'none'
 version: 1.1.0+1
 

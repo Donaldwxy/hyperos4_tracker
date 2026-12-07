@@ -226,6 +226,10 @@
   .record .body{min-width:0;flex:1}
   .record .time{font-size:14px;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .record .coord{font-size:11px;color:var(--ink-soft);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+  .chip{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;
+    font-size:10px;font-weight:600;color:#1A7B6E;background:rgba(85,216,196,.14);border:1px solid rgba(31,168,148,.32)}
+  .chip.gone{color:#9A6428;background:rgba(232,168,80,.14);border-color:rgba(200,138,58,.36)}
   .record .spark{
     flex:none;width:7px;height:7px;border-radius:50%;
     background:linear-gradient(145deg,#7FE0CE,#26B49E);
@@ -289,12 +293,8 @@
 <body>
   <div class="stage-head">
     <div class="kicker">XIAOMI HYPEROS 4 · 生命感美学</div>
-    <h1>位置记录 · App 效果图</h1>
-    <p>基于你提供的界面重绘：柔光玻璃、自适应光效、2.5D 图标与更克制的层次。鼠标移入手机可看到“点按有光”效果，开关与按钮均可交互。</p>
-    <div class="tabs">
-      <div class="tab active">位置记录</div>
-      <div class="tab" onclick="location.href='hyperos4-bluetooth-mockup.html'">蓝牙设备</div>
-    </div>
+    <h1>断连记录 · App 效果图</h1>
+    <p>每次断连唤醒时，位置与「当时连接中的蓝牙设备」写进同一条记录。与上一条对比，即可看出哪台设备断开。</p>
   </div>
 
   <div class="phone" id="phone">
@@ -326,7 +326,7 @@
 
       <div class="app">
         <div class="appbar">
-          <h2>位置记录</h2>
+          <h2>断连记录</h2>
           <div class="app-actions">
             <button class="icon-btn" title="定位" aria-label="定位">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="7.2"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M12 1.8v3M12 19.2v3M1.8 12h3M19.2 12h3"/></svg>
@@ -345,7 +345,7 @@
             <div class="setting">
               <div class="setting-text">
                 <div class="setting-title">10秒无操作自动退出</div>
-                <div class="setting-desc">开启后，应用启动10秒内无任何交互将自动关闭</div>
+                <div class="setting-desc">记录完成后开始计时，无交互则自动关闭</div>
               </div>
               <div class="switch" role="switch" aria-checked="false" tabindex="0"></div>
             </div>
@@ -365,8 +365,8 @@
 
           <div class="section-label"><span>最近记录</span><span class="count">6 条</span></div>
 
-          <div class="glass-card record"><div class="num">1</div><div class="body"><div class="time">2026年12月6日 20:36:45</div><div class="coord">纬度: 31.298868, 经度: 121.611730</div></div><div class="spark"></div></div>
-          <div class="glass-card record"><div class="num">2</div><div class="body"><div class="time">2026年12月5日 18:24:18</div><div class="coord">纬度: 31.264107, 经度: 121.609047</div></div><div class="spark"></div></div>
+          <div class="glass-card record"><div class="num">1</div><div class="body"><div class="time">2026年12月6日 20:36:45</div><div class="coord">纬度: 31.298868, 经度: 121.611730</div><div class="chips"><span class="chip">Xiaomi Buds 4 Pro · 连接中</span><span class="chip gone">JBL Flip 5 · 已断开</span></div></div><div class="spark"></div></div>
+          <div class="glass-card record"><div class="num">2</div><div class="body"><div class="time">2026年12月5日 18:24:18</div><div class="coord">纬度: 31.264107, 经度: 121.609047</div><div class="chips"><span class="chip">Xiaomi Buds 4 Pro · 连接中</span><span class="chip">JBL Flip 5 · 连接中</span></div></div><div class="spark"></div></div>
           <div class="glass-card record"><div class="num">3</div><div class="body"><div class="time">2026年12月5日 16:39:21</div><div class="coord">纬度: 31.182046, 经度: 121.488871</div></div><div class="spark"></div></div>
           <div class="glass-card record"><div class="num">4</div><div class="body"><div class="time">2026年12月5日 12:24:07</div><div class="coord">纬度: 31.184261, 经度: 121.485061</div></div><div class="spark"></div></div>
           <div class="glass-card record"><div class="num">5</div><div class="body"><div class="time">2026年12月5日 12:05:13</div><div class="coord">纬度: 31.186484, 经度: 121.486634</div></div><div class="spark"></div></div>

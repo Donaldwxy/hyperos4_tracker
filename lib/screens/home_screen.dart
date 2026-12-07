@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/location_record.dart';
 import '../providers/location_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/device_snapshot.dart';
 import '../widgets/glass_card.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -21,7 +22,7 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: Text(mainland ? '位置记录' : 'Location History',
+        title: Text(mainland ? '断连记录' : 'Disconnect log',
             style: const TextStyle(
                 fontSize: 24, fontWeight: FontWeight.w720, color: kInk)),
         actions: [
@@ -43,16 +44,16 @@ class HomeScreen extends StatelessWidget {
                 InlineSwitch(
                   title: mainland ? '10秒无操作自动退出' : 'Auto-exit after 10s',
                   description: mainland
-                      ? '开启后，应用启动10秒内无任何交互将自动关闭'
-                      : 'Close the app after 10s of inactivity',
+                      ? '记录完成后开始计时，无交互则自动关闭'
+                      : 'Close the app 10s after recording',
                   value: settings.inactivityTimeoutEnabled,
                   onChanged: settings.setInactivityTimeout,
                 ),
                 InlineSwitch(
                   title: mainland ? '切换前台自动记录' : 'Record on foreground',
                   description: mainland
-                      ? '开启后，每次切回前台（含自动化拉起）自动记录位置'
-                      : 'Record the current location each time the app resumes',
+                      ? '开启后，每次切回前台（含自动化拉起）自动记录'
+                      : 'Record on each app resume',
                   value: settings.recordOnForegroundEnabled,
                   onChanged: settings.setRecordOnForeground,
                 ),
@@ -121,7 +122,11 @@ class HomeScreen extends StatelessWidget {
             ),
           ...List.generate(location.records.length, (index) {
             final record = location.records[index];
-            return _recordCard(context, record, index + 1, mainland,
+            final previous = index + 1 < location.records.length
+                ? location.records[index + 1]
+                : null;
+            return _recordCard(
+                context, record, previous, index + 1, mainland,
                 settings.gpsPrecision, location);
           }),
         ],
@@ -137,13 +142,38 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  Widget _recordCard(BuildContext context, LocationRecord record, int index,
-      bool mainland, int precision, LocationProvider location) {
+  Widget _recordCard(
+    BuildContext context,
+    LocationRecord record,
+    LocationRecord? previous,
+    int index,
+    bool mainland,
+    int precision,
+    LocationProvider location,
+  ) {
+    final snapshot = DeviceSnapshot.fromJson(record.devicesJson);
+    final previousSnapshot = previous == null
+        ? const DeviceSnapshot(devices: [])
+        : DeviceSnapshot.fromJson(previous.devicesJson);
+    final currentIds = snapshot.devices.map((d) => d.id).toSet();
+    final disappeared = previousSnapshot.devices
+        .where((d) => !currentIds.contains(d.id))
+        .toList();
+
+    final coordText = record.hasCoordinates
+        ? '${mainland ? '纬度' : 'Lat'}: ${record.latitude.toStringAsFixed(precision)}, '
+            '${mainland ? '经度' : 'Lon'}: ${record.longitude.toStringAsFixed(precision)}'
+            '${record.locationSource == 'cached' ? (mainland ? ' · 缓存位置' : ' · cached') : ''}'
+        : (mainland ? '定位失败 · 已保存连接设备快照' : 'No fix · device snapshot saved');
+
     return GlassCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: GestureDetector(
-        onTap: () => _openMap(context, record, location, mainland),
+        onTap: () => record.hasCoordinates
+            ? _openMap(context, record, mainland)
+            : null,
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
               width: 34,
@@ -175,16 +205,56 @@ class HomeScreen extends StatelessWidget {
                           fontWeight: FontWeight.w650,
                           color: kInk)),
                   const SizedBox(height: 3),
-                  Text(
-                    '${mainland ? '纬度' : 'Lat'}: ${record.latitude.toStringAsFixed(precision)}, '
-                    '${mainland ? '经度' : 'Lon'}: ${record.longitude.toStringAsFixed(precision)}',
-                    style: const TextStyle(fontSize: 11, color: kInkSoft),
-                    overflow: TextOverflow.ellipsis,
+                  Text(coordText,
+                      style: const TextStyle(fontSize: 11, color: kInkSoft),
+                      overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final d in snapshot.devices)
+                        _chip(d.displayName, Icons.bluetooth_connected,
+                            mainland ? '当时连接中' : 'connected then', kMint),
+                      for (final d in disappeared)
+                        _chip('${d.displayName} · 已断开', Icons.link_off,
+                            mainland ? '上一条连接，本条已断开' : 'connected in previous record',
+                            const Color(0xFFC88A3A)),
+                      if (snapshot.isEmpty && disappeared.isEmpty)
+                        _chip(mainland ? '当时无设备连接' : 'no connected device',
+                            Icons.bluetooth_disabled, '', kMintSoft),
+                    ],
                   ),
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right, size: 18, color: kMint),
+            if (record.hasCoordinates)
+              const Icon(Icons.chevron_right, size: 18, color: kMint),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String label, IconData icon, String tooltip, Color color) {
+    return Tooltip(
+      message: tooltip,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: color.withValues(alpha: 0.45)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 12, color: color),
+            const SizedBox(width: 4),
+            Text(label,
+                style: TextStyle(fontSize: 10.5, color: color),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
           ],
         ),
       ),
@@ -202,9 +272,8 @@ class HomeScreen extends StatelessWidget {
     location.selectDate(picked);
   }
 
-  Future<void> _openMap(BuildContext context, LocationRecord record,
-      LocationProvider location, bool mainland) async {
-    // 地图跳转实现在 main.dart 的 UrlHelper 中，这里用 Uri 直接处理。
+  Future<void> _openMap(
+      BuildContext context, LocationRecord record, bool mainland) async {
     final lat = record.latitude;
     final lon = record.longitude;
     final uri = mainland
@@ -212,6 +281,8 @@ class HomeScreen extends StatelessWidget {
             '&lat=$lat&lon=$lon&name=${Uri.encodeComponent('断连位置')}&dev=1')
         : Uri.parse(
             'https://www.google.com/maps/search/?api=1&query=$lat,$lon');
+    final fallback = Uri.parse(
+        'https://www.google.com/maps/search/?api=1&query=$lat,$lon');
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {

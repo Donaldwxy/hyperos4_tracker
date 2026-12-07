@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../database_helper.dart';
 import '../models/location_record.dart';
+import '../services/device_snapshot.dart';
 
-/// 位置记录：自动化拉起 App 后调用 record() 落一条记录。
+/// 断连记录：触发瞬间抓「连接中设备快照」+ 缓存位置，立即落库；
+/// 再用系统 LocationManager 尝试精修同一条记录。
 class LocationProvider with ChangeNotifier {
   List<LocationRecord> _all = [];
   List<LocationRecord> _filtered = [];
@@ -16,9 +20,12 @@ class LocationProvider with ChangeNotifier {
   String status = '等待记录';
   bool isLoading = false;
 
+  Future<void>? _active;
+
   List<LocationRecord> get records => _filtered;
   DateTime get selectedDate => _selectedDate ?? DateTime.now();
   bool get hasDateFilter => _selectedDate != null;
+  bool get hasPendingRecord => _active != null;
 
   Future<void> load() async {
     _all = await DatabaseHelper.instance.getRecentRecords(limit: 100);
@@ -45,10 +52,23 @@ class LocationProvider with ChangeNotifier {
         .toList();
   }
 
-  /// 由前台自动记录 / 手动按钮 / 冷启动调用。
-  /// 时间戳取“被触发的时刻”，坐标取“拿到定位的时刻”，两者接近即可。
-  Future<void> record({bool showErrors = true}) async {
-    if (isLoading) return;
+  /// 一次触发只有一条在途记录；后续触发复用同一个 Future，
+  /// 不再用「isLoading 就静默 return」——那会让一次卡住导致永久不再记录。
+  Future<void> record({bool showErrors = true}) {
+    final running = _active;
+    if (running != null) return running;
+
+    final future = _recordInternal(showErrors);
+    _active = future;
+    future.whenComplete(() {
+      if (identical(_active, future)) _active = null;
+    });
+    return future;
+  }
+
+  Future<void> _recordInternal(bool showErrors) async {
+    // 时间戳必须是触发时刻，而不是定位完成时刻。
+    final triggeredAt = DateTime.now();
     isLoading = true;
     if (showErrors) {
       status = 'Getting your current location...';
@@ -56,22 +76,69 @@ class LocationProvider with ChangeNotifier {
     }
 
     try {
-      final position = await _getPosition();
-      final now = DateTime.now();
-      await DatabaseHelper.instance.create(
+      // 1) 连接中设备快照（不扫描、不弹权限框）。
+      final snapshot = await DeviceSnapshot.capture();
+
+      // 2) 系统缓存位置：毫秒级，保证「一定有可落库的东西」。
+      Position? cached;
+      try {
+        cached = await Geolocator.getLastKnownPosition(
+          forceAndroidLocationManager: true,
+        ).timeout(const Duration(seconds: 3));
+      } catch (_) {
+        cached = null;
+      }
+
+      // 3) 权限只检查，不在自动化路径里弹框。
+      final permissionError = await _checkReady();
+
+      final saved = await DatabaseHelper.instance.create(
         LocationRecord(
-          timestamp: now.toIso8601String(),
-          latitude: position.latitude,
-          longitude: position.longitude,
+          timestamp: triggeredAt.toIso8601String(),
+          latitude: cached?.latitude ?? 0,
+          longitude: cached?.longitude ?? 0,
+          devicesJson: snapshot.toJson(),
+          locationSource: cached == null ? 'none' : 'cached',
+          positionTime: cached?.timestamp.toIso8601String(),
         ),
       );
-      // 保证台账只保留最近 10 条
       await _trimToTen();
       await load();
-      status = 'Successfully recorded your location!';
+
+      if (permissionError != null) {
+        status = 'Error: $permissionError（设备快照已保存）';
+        return;
+      }
+
+      // 4) 精修：强制 Android LocationManager，绕开国产系统上不可靠的
+      //    FusedLocationProvider；硬超时 12 秒，失败也保留已落库记录。
+      try {
+        final fresh = await Geolocator.getCurrentPosition(
+          locationSettings: AndroidSettings(
+            forceLocationManager: true,
+            accuracy: LocationAccuracy.high,
+            timeLimit: const Duration(seconds: 10),
+          ),
+        ).timeout(const Duration(seconds: 12));
+
+        if (saved.id != null) {
+          await DatabaseHelper.instance.updatePosition(
+            saved.id!,
+            latitude: fresh.latitude,
+            longitude: fresh.longitude,
+            positionTime: fresh.timestamp.toIso8601String(),
+            source: 'gps',
+          );
+          await load();
+        }
+        status = snapshot.isEmpty
+            ? 'Successfully recorded your location!'
+            : 'Successfully recorded your location!（${snapshot.devices.length} 台设备连接中）';
+      } catch (e) {
+        status = 'Error: ${_clean(e)}（已保存${cached == null ? '设备快照' : '缓存位置与设备快照'}）';
+      }
     } catch (e) {
-      // 效果图里的行内错误提示文案：Error: Location services are disabled.
-      status = 'Error: ${e.toString().replaceAll('Exception: ', '')}';
+      status = 'Error: ${_clean(e)}';
       if (kDebugMode) debugPrint('record() failed: $e');
     } finally {
       isLoading = false;
@@ -79,34 +146,40 @@ class LocationProvider with ChangeNotifier {
     }
   }
 
-  Future<Position> _getPosition() async {
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      throw 'Location services are disabled.';
+  /// 首次由用户手动打开时授予一次；之后自动化路径只检查不申请。
+  Future<void> requestPermissionsOnce() async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (!kIsWeb && Platform.isAndroid) {
+        final bt = await Permission.bluetoothConnect.status;
+        if (!bt.isGranted) await Permission.bluetoothConnect.request();
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('permission request failed: $e');
     }
-
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied) {
-      throw 'Location permissions are denied.';
-    }
-    if (permission == LocationPermission.deniedForever) {
-      throw 'Location permissions are permanently denied.';
-    }
-
-    return Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 8),
-      ),
-    );
   }
 
+  Future<String?> _checkReady() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      return 'Location services are disabled.';
+    }
+    final permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      return 'Location permissions are denied.';
+    }
+    if (permission == LocationPermission.deniedForever) {
+      return 'Location permissions are permanently denied.';
+    }
+    return null;
+  }
+
+  static String _clean(Object e) =>
+      e.toString().replaceAll('Exception: ', '').replaceAll('TimeoutException', '定位超时');
+
   Future<void> _trimToTen() async {
-    // 取多几条再截断：Common 数据库不支持 DELETE ... LIMIT 子查询时，
-    // 用主键逐条删除最稳。
     final db = await DatabaseHelper.instance.database;
     final rows = await db.query(
       'records',
