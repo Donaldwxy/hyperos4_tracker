@@ -1,0 +1,66 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.2'
+          cache: true
+
+      # 仓库是手写工程，缺 Gradle wrapper / 启动图标等模板文件。
+      # flutter create 在已有项目上只补齐缺失文件，不覆盖现有文件。
+      - name: Repair missing Android scaffolding
+        run: flutter create --platforms=android --org com.wxy --project-name hyperos4_tracker --no-pub .
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Rename APK with commit
+        run: cp build/app/outputs/flutter-apk/app-release.apk "hyperos4-tracker-${GITHUB_SHA::7}.apk"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperos4-tracker-apk
+          path: hyperos4-tracker-*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish APK to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-build
+          name: HyperOS4 Tracker 自动构建
+          body: |
+            由 GitHub Actions 自动编译，来源提交：`${{ github.sha }}`
+
+            下载 APK 后直接在小米手机安装即可。首次打开请授予定位与「附近的设备」权限。
+          files: hyperos4-tracker-*.apk
+          prerelease: true
