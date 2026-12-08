@@ -1,13 +1,16 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:flutter/services.dart';
 
 /// 断连现场的连接中设备快照。
 ///
-/// 注意：这里只取「当前仍连接在系统上的设备」，不取配对列表、不扫描附近设备。
+/// 只取「当前仍连接在系统上的设备」，不取配对列表、不扫描附近设备。
 /// 断连的那一台不会出现在快照里，需要与上一条记录对比才能识别。
+///
+/// 实现走 Android 原生 MethodChannel，遍历 A2DP / HEADSET / HID / HEARING_AID /
+/// LE_AUDIO / GATT 等 profile 的 BluetoothManager.getConnectedDevices()。
+/// 不用 flutter_blue_plus：它的 systemDevices() 底层只查 GATT，看不到经典蓝牙耳机。
 class ConnectedDevice {
   final String id;
   final String name;
@@ -54,24 +57,32 @@ class DeviceSnapshot {
   }
 
   /// 只读取系统连接状态，绝不弹权限框——自动化拉起时没有人可以点。
+  static const MethodChannel _channel =
+      MethodChannel('com.wxy.hyperos4_tracker/bluetooth');
+
   static Future<DeviceSnapshot> capture() async {
-    if (kIsWeb || !Platform.isAndroid) {
-      return const DeviceSnapshot(devices: [], error: '仅 Android 支持');
+    if (kIsWeb) {
+      return const DeviceSnapshot(devices: [], error: 'Web 不支持');
     }
     try {
-      if (FlutterBluePlus.adapterStateNow != BluetoothAdapterState.on) {
+      final raw = await _channel
+          .invokeListMethod<Map<dynamic, dynamic>>('getConnectedDevices')
+          .timeout(const Duration(seconds: 3), onTimeout: () => null);
+      if (raw == null) {
         return const DeviceSnapshot(devices: []);
       }
-      final connected = await FlutterBluePlus.systemDevices(const [])
-          .timeout(const Duration(seconds: 3), onTimeout: () => <BluetoothDevice>[]);
-      final devices = connected
-          .map((d) => ConnectedDevice(
-                id: d.remoteId.toString(),
-                name: d.platformName,
+      final devices = raw
+          .map((m) => ConnectedDevice(
+                id: (m['address'] ?? '').toString(),
+                name: (m['name'] ?? '').toString(),
               ))
+          .where((d) => d.id.isNotEmpty)
           .toList()
         ..sort((a, b) => a.displayName.compareTo(b.displayName));
       return DeviceSnapshot(devices: devices);
+    } on MissingPluginException {
+      return const DeviceSnapshot(
+          devices: [], error: '原生蓝牙通道未就绪');
     } catch (e) {
       return DeviceSnapshot(devices: [], error: e.toString());
     }

@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 地图回退需要联网 -->
+    <!-- 打开高德 Web URI 需要联网 -->
     <uses-permission android:name="android.permission.INTERNET"/>
 
     <!-- 定位：geolocator 记录断连位置 -->

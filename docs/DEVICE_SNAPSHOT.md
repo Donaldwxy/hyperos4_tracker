@@ -10,20 +10,42 @@
 
 - 配对（bonded）是长期关系，即使设备不在身边、早就关机的设备也会一直在列表里；
 - 你关心的是「断连现场」，只有连接状态有区分度；
-- `FlutterBluePlus.bondedDevices` 虽然可用，但对这个判断没有帮助，因此没有采用。
+- 因此没有采用 `bondedDevices`。
 
-## 实际调用
+## 为什么不再用 flutter_blue_plus
 
-```dart
-FlutterBluePlus.systemDevices
+`FlutterBluePlus.systemDevices()` 底层调用的是：
+
+```java
+mBluetoothManager.getConnectedDevices(BluetoothProfile.GATT)
 ```
 
-- 返回**系统当前连接的设备**，包括其他 App 建立的连接，不只是本 App 的；
-- `FlutterBluePlus.connectedDevices` 只返回本 App 自己连接的设备，本场景几乎永远为空，不用；
-- 不调用 `startScan()`，因此不需要 `BLUETOOTH_SCAN`，也不需要「附近设备」扫描权限；
-- 已有 `BLUETOOTH_CONNECT` 权限声明；首次手动打开 App 时申请一次，之后只检查。
+也就是**只查 BLE GATT 连接**。HUAWEI FreeBuds 5 这类经典蓝牙耳机走的是 A2DP / HEADSET profile，所以系统设置里显示「已连接」，但 App 快照里看不到——这正是你截图里「当时无设备连接」的原因。
 
-快照加了 3 秒硬超时。权限被拒、蓝牙关闭、查询失败时，快照为空但**不会阻断位置记录**。
+`connectedSystemDevices` 更窄，等价于 `systemDevices([Guid("1800")])`，只查 BLE Generic Access service，同样看不到经典耳机。
+
+## 现在的实际实现
+
+Dart 侧通过 `MethodChannel('com.wxy.hyperos4_tracker/bluetooth')` 调用原生方法 `getConnectedDevices`。
+
+原生侧（`MainActivity.kt`）遍历以下 profile 的 `BluetoothManager.getConnectedDevices(profile)`，按 MAC 地址合并去重：
+
+| Profile | 常量值 | 覆盖 |
+| --- | --- | --- |
+| HEADSET | 1 | 通话 / 免提 |
+| A2DP | 2 | 音乐耳机，如 FreeBuds |
+| GATT | 7 | BLE 设备 |
+| GATT_SERVER | 8 | BLE Server |
+| SAP | 10 | SIM Access |
+| HID_DEVICE | 19 | 键鼠 / 手表 |
+| HEARING_AID | 21 | 助听器（Android 9+） |
+| LE_AUDIO | 22 | LE Audio（Android 13+） |
+
+- 返回**系统当前连接的设备**，包括其他 App 建立的连接，不只是本 App 的；
+- 不调用 `startScan()`，因此不需要 `BLUETOOTH_SCAN`，也不需要「附近设备」扫描权限；
+- 已有 `BLUETOOTH_CONNECT` 权限；首次手动打开 App 时授予一次，之后代码只检查、不弹窗；
+- 权限被拒时直接返回空列表，**绝不弹权限框**，避免自动化拉起时卡住；
+- 查询有 3 秒硬超时，失败不会阻断位置记录。
 
 ## 存储与展示
 
@@ -34,5 +56,6 @@ FlutterBluePlus.systemDevices
 ## 已知限制
 
 1. 配对列表不等于「在附近」，本方案不试图判断距离；
-2. 经典蓝牙音频（A2DP / HEADSET）是否出现在 `systemDevices` 需真机确认。如果没有，补一个 MethodChannel 调 `BluetoothManager.getConnectedDevices(BluetoothProfile.HEADSET)` 即可，不影响其余逻辑；
-3. 如果连续两次断连发生在 2 秒去重窗口内，只会留下一条记录，短时断连的对比可能丢失。
+2. 旧版本（使用 `systemDevices`）生成的记录里不会有经典耳机；升级后**新记录**才会正确采集；
+3. 如果连续两次断连发生在 2 秒去重窗口内，只会留下一条记录，短时断连的对比可能丢失；
+4. 仍需在真机上确认 HUAWEI FreeBuds 5 的 A2DP/HEADSET 连接会被 `getConnectedDevices()` 列出。

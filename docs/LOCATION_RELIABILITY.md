@@ -20,7 +20,7 @@ if (_isLoading) return;
 
 ### 2. 默认走 FusedLocationProvider，国产系统上可能长期无响应
 
-geolocator 在 Android 上默认用 Google 的 FusedLocationProviderClient。小米 HyperOS 国内版上 GMS 可能缺失或被限制，请求可能一直不回调。旧代码没有 `timeLimit`，于是无限等待。
+geolocator 在 Android 上默认用 Google 的 FusedLocationProviderClient（这是定位服务，**不是 Google Maps，界面跳转始终只用高德**）。小米 HyperOS 国内版上 GMS 可能缺失或被限制，请求可能一直不回调。旧代码没有 `timeLimit`，于是无限等待。
 
 新版本用：
 

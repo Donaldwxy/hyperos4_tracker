@@ -46,7 +46,7 @@ class MyApp extends StatelessWidget {
       title: 'HyperOS4 Tracker',
       debugShowCheckedModeBanner: false,
       locale: settings.locale,
-      supportedLocales: const [Locale('zh'), Locale('en')],
+      supportedLocales: const [Locale('zh')],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
@@ -122,7 +122,6 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final mainland = context.watch<SettingsProvider>().isMainlandChina;
     final location = context.watch<LocationProvider>();
 
     return Listener(
@@ -145,7 +144,6 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
               right: 16,
               bottom: 14,
               child: _Dock(
-                mainland: mainland,
                 loading: location.isLoading,
                 onRecord: () => location.record(),
               ),
@@ -158,12 +156,10 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
 }
 
 class _Dock extends StatelessWidget {
-  final bool mainland;
   final bool loading;
   final VoidCallback onRecord;
 
   const _Dock({
-    required this.mainland,
     required this.loading,
     required this.onRecord,
   });
@@ -189,8 +185,8 @@ class _Dock extends StatelessWidget {
           Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(mainland ? '时区: CST' : 'Timezone: CST',
-                  style: const TextStyle(
+              const Text('时区: CST',
+                  style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       color: Color(0xFF35544F))),
@@ -207,7 +203,7 @@ class _Dock extends StatelessWidget {
               child: IconButton(
                 icon: Icon(loading ? Icons.hourglass_top : Icons.my_location,
                     color: kInk),
-                tooltip: mainland ? '记录当前位置' : 'Record location',
+                tooltip: '记录当前位置',
                 onPressed: onRecord,
               ),
             ),

@@ -15,23 +15,18 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final location = context.watch<LocationProvider>();
-    final mainland = settings.isMainlandChina;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: Text(mainland ? '断连记录' : 'Disconnect log',
-            style: const TextStyle(
+        title: const Text('断连记录',
+            style: TextStyle(
                 fontSize: 24, fontWeight: FontWeight.w700, color: kInk)),
         actions: [
           _icon(Icons.my_location, '记录', () => location.record()),
           _icon(Icons.calendar_today, '按日期', () => _pickDate(context)),
-          _icon(mainland ? Icons.public_off : Icons.public,
-              mainland ? '切换到海外' : '切换到国内', () {
-            settings.setMainlandChina(!mainland);
-          }),
         ],
       ),
       body: ListView(
@@ -42,18 +37,14 @@ class HomeScreen extends StatelessWidget {
             child: Column(
               children: [
                 InlineSwitch(
-                  title: mainland ? '10秒无操作自动退出' : 'Auto-exit after 10s',
-                  description: mainland
-                      ? '记录完成后开始计时，无交互则自动关闭'
-                      : 'Close the app 10s after recording',
+                  title: '10秒无操作自动退出',
+                  description: '记录完成后开始计时，无交互则自动关闭',
                   value: settings.inactivityTimeoutEnabled,
                   onChanged: settings.setInactivityTimeout,
                 ),
                 InlineSwitch(
-                  title: mainland ? '切换前台自动记录' : 'Record on foreground',
-                  description: mainland
-                      ? '开启后，每次切回前台（含自动化拉起）自动记录'
-                      : 'Record on each app resume',
+                  title: '切换前台自动记录',
+                  description: '开启后，每次切回前台（含自动化拉起）自动记录',
                   value: settings.recordOnForegroundEnabled,
                   onChanged: settings.setRecordOnForeground,
                 ),
@@ -89,8 +80,8 @@ class HomeScreen extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(mainland ? '最近记录' : 'Recent records',
-                  style: const TextStyle(
+              const Text('最近记录',
+                  style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                       color: kInkSoft)),
@@ -111,13 +102,11 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(height: 8),
 
           if (location.records.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 60),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 60),
               child: Center(
-                child: Text(
-                  mainland ? '暂无记录' : 'No records yet',
-                  style: const TextStyle(color: kInkSoft, fontSize: 13),
-                ),
+                child: Text('暂无记录',
+                    style: TextStyle(color: kInkSoft, fontSize: 13)),
               ),
             ),
           ...List.generate(location.records.length, (index) {
@@ -126,8 +115,7 @@ class HomeScreen extends StatelessWidget {
                 ? location.records[index + 1]
                 : null;
             return _recordCard(
-                context, record, previous, index + 1, mainland,
-                settings.gpsPrecision, location);
+                record, previous, index + 1, settings.gpsPrecision, location);
           }),
         ],
       ),
@@ -143,11 +131,9 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _recordCard(
-    BuildContext context,
     LocationRecord record,
     LocationRecord? previous,
     int index,
-    bool mainland,
     int precision,
     LocationProvider location,
   ) {
@@ -161,17 +147,15 @@ class HomeScreen extends StatelessWidget {
         .toList();
 
     final coordText = record.hasCoordinates
-        ? '${mainland ? '纬度' : 'Lat'}: ${record.latitude.toStringAsFixed(precision)}, '
-            '${mainland ? '经度' : 'Lon'}: ${record.longitude.toStringAsFixed(precision)}'
-            '${record.locationSource == 'cached' ? (mainland ? ' · 缓存位置' : ' · cached') : ''}'
-        : (mainland ? '定位失败 · 已保存连接设备快照' : 'No fix · device snapshot saved');
+        ? '纬度: ${record.latitude.toStringAsFixed(precision)}, '
+            '经度: ${record.longitude.toStringAsFixed(precision)}'
+            '${record.locationSource == 'cached' ? ' · 缓存位置' : ''}'
+        : '定位失败 · 已保存连接设备快照';
 
     return GlassCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: GestureDetector(
-        onTap: () => record.hasCoordinates
-            ? _openMap(context, record, mainland)
-            : null,
+        onTap: () => record.hasCoordinates ? _openMap(context, record) : null,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -199,7 +183,7 @@ class HomeScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(location.formatTime(record, mainland),
+                  Text(location.formatTime(record),
                       style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -215,14 +199,14 @@ class HomeScreen extends StatelessWidget {
                     children: [
                       for (final d in snapshot.devices)
                         _chip(d.displayName, Icons.bluetooth_connected,
-                            mainland ? '当时连接中' : 'connected then', kMint),
+                            '当时连接中', kMint),
                       for (final d in disappeared)
                         _chip('${d.displayName} · 已断开', Icons.link_off,
-                            mainland ? '上一条连接，本条已断开' : 'connected in previous record',
+                            '上一条连接，本条已断开',
                             const Color(0xFFC88A3A)),
                       if (snapshot.isEmpty && disappeared.isEmpty)
-                        _chip(mainland ? '当时无设备连接' : 'no connected device',
-                            Icons.bluetooth_disabled, '', kMintSoft),
+                        _chip('当时无设备连接', Icons.bluetooth_disabled,
+                            '若为空但系统显示已连接，请确认已授予蓝牙权限', kMintSoft),
                     ],
                   ),
                 ],
@@ -272,21 +256,24 @@ class HomeScreen extends StatelessWidget {
     location.selectDate(picked);
   }
 
-  Future<void> _openMap(
-      BuildContext context, LocationRecord record, bool mainland) async {
-    final lat = record.latitude;
-    final lon = record.longitude;
-    final uri = mainland
-        ? Uri.parse('androidamap://marker?sourceApplication=hyperos4_tracker'
-            '&lat=$lat&lon=$lon&name=${Uri.encodeComponent('断连位置')}&dev=1')
-        : Uri.parse(
-            'https://www.google.com/maps/search/?api=1&query=$lat,$lon');
-    final fallback = Uri.parse(
-        'https://www.google.com/maps/search/?api=1&query=$lat,$lon');
+  /// 只用高德：Web URI 支持 coordinate=wgs84，由高德把 GPS 原始坐标纠偏到 GCJ-02。
+  /// callnative=1 会尝试调起高德 App；未安装时留在高德网页，绝不回退 Google Maps。
+  Future<void> _openMap(BuildContext context, LocationRecord record) async {
+    final uri = Uri.parse(
+      'https://uri.amap.com/marker'
+      '?position=${record.longitude},${record.latitude}'
+      '&name=${Uri.encodeComponent('断连位置')}'
+      '&src=hyperos4_tracker'
+      '&coordinate=wgs84'
+      '&callnative=1',
+    );
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {
-      await launchUrl(fallback, mode: LaunchMode.externalApplication);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('无法打开高德地图，请检查浏览器或高德地图是否安装')),
+      );
     }
   }
 }

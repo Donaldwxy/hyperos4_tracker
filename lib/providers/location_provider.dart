@@ -197,8 +197,7 @@ class LocationProvider with ChangeNotifier {
     await load();
   }
 
-  String formatTime(LocationRecord record, bool mainland) {
-    final fmt = mainland ? 'yyyy年M月d日 HH:mm:ss' : 'MMM d, yyyy - hh:mm:ss a';
-    return DateFormat(fmt, mainland ? 'zh_CN' : 'en_US').format(record.dateTime);
+  String formatTime(LocationRecord record) {
+    return DateFormat('yyyy年M月d日 HH:mm:ss', 'zh_CN').format(record.dateTime);
   }
 }
