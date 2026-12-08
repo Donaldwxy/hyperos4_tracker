@@ -118,19 +118,31 @@ class MainActivity : FlutterActivity() {
         return merged.values.sortedBy { it["name"].orEmpty() }
     }
 
-    @Suppress("DEPRECATION")
+    /**
+     * API 36 已移除 BluetoothAdapter.getConnectedDevices() 的公开符号，
+     * 这里用反射调用旧接口；拿不到就直接返回 null，不影响其余兜底。
+     */
+    private fun legacyConnectedDevicesReflect(
+        adapter: BluetoothAdapter,
+        profile: Int
+    ): List<BluetoothDevice>? = try {
+        val method = BluetoothAdapter::class.java
+            .getDeclaredMethod("getConnectedDevices", Int::class.javaPrimitiveType)
+        method.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        method.invoke(adapter, profile) as? List<BluetoothDevice>
+    } catch (_: Throwable) {
+        null
+    }
+
     private fun addLegacyConnectedDevices(
         adapter: BluetoothAdapter,
         profiles: Map<String, Int>,
         add: (BluetoothDevice) -> Unit
     ) {
         for ((_, profile) in profiles) {
-            val devices: List<BluetoothDevice> = try {
-                adapter.getConnectedDevices(profile) ?: emptyList()
-            } catch (_: Throwable) {
-                emptyList()
-            }
-            devices.forEach(add)
+            legacyConnectedDevicesReflect(adapter, profile)
+                ?.forEach(add)
         }
     }
 
@@ -138,7 +150,6 @@ class MainActivity : FlutterActivity() {
      * 诊断：把 Android 实际暴露的每一层蓝牙数据原样导出为文本。
      * 全部值都是 String，避免跨平台嵌套 Map 的类型转换问题。
      */
-    @Suppress("DEPRECATION")
     private fun diagnose(): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         out["sdk"] = Build.VERSION.SDK_INT.toString()
@@ -205,13 +216,12 @@ class MainActivity : FlutterActivity() {
         }
         out["connectedProfiles"] = profileLines.joinToString("\n")
 
-        // 旧路径：adapter.getConnectedDevices()，用来判断是不是只有 BluetoothManager 这一层被拦。
+        // 旧路径：反射调用 API 36 已移除公开符号的 adapter.getConnectedDevices()。
         val legacyLines = ArrayList<String>()
         for ((label, profile) in profiles) {
-            val devices: List<BluetoothDevice> = try {
-                adapter.getConnectedDevices(profile) ?: emptyList()
-            } catch (e: Throwable) {
-                legacyLines.add("$label: 不支持 (${e.javaClass.simpleName})")
+            val devices = legacyConnectedDevicesReflect(adapter, profile)
+            if (devices == null) {
+                legacyLines.add("$label: 不可用（旧接口已移除或被隐藏 API 拦截）")
                 continue
             }
             if (devices.isEmpty()) {
