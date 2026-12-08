@@ -101,6 +101,17 @@ class DatabaseHelper {
     return rows.map(LocationRecord.fromMap).toList();
   }
 
+  /// 全部历史记录，供设备档案聚合使用。
+  /// 常规列表只看最近 100 条，但档案必须覆盖历史日期。
+  Future<List<LocationRecord>> getAllRecords() async {
+    final db = await database;
+    final rows = await db.query(
+      'records',
+      orderBy: 'timestamp DESC, id DESC',
+    );
+    return rows.map(LocationRecord.fromMap).toList();
+  }
+
   Future<List<LocationRecord>> getRecordsByDate(DateTime date) async {
     final db = await database;
     final day = _dateKey(date);

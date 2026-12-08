@@ -108,9 +108,9 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void _armTimer() {
     _exitTimer?.cancel();
     // 诊断页停留期间不自动退出，否则用户还没看完就被杀进程。
-    if (AppRuntime.diagnosticsActive) return;
+    if (AppRuntime.detailActive) return;
     _exitTimer = Timer(const Duration(seconds: 10), () {
-      if (mounted && !AppRuntime.diagnosticsActive) exit(0);
+      if (mounted && !AppRuntime.detailActive) exit(0);
     });
   }
 

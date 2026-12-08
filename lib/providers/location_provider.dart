@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../database_helper.dart';
+import '../models/device_archive.dart';
 import '../models/location_record.dart';
 import '../services/device_snapshot.dart';
 
@@ -17,6 +18,8 @@ class LocationProvider with ChangeNotifier {
 
   List<LocationRecord> _all = [];
   List<LocationRecord> _filtered = [];
+  List<LocationRecord> _allHistory = [];
+  List<DeviceArchiveEntry> _deviceArchive = [];
   DateTime? _selectedDate;
 
   String status = '等待记录';
@@ -25,14 +28,22 @@ class LocationProvider with ChangeNotifier {
   Future<void>? _active;
 
   List<LocationRecord> get records => _filtered;
+
+  /// 按设备聚合的档案，来自全部历史记录，不受日期筛选影响。
+  List<DeviceArchiveEntry> get deviceArchive => _deviceArchive;
+
   DateTime get selectedDate => _selectedDate ?? DateTime.now();
   bool get hasDateFilter => _selectedDate != null;
   bool get hasPendingRecord => _active != null;
 
   Future<void> load() async {
+    // 一次读出全部历史：首页列表只展示最近 100 条，但设备档案必须覆盖所有日期。
+    _allHistory = await DatabaseHelper.instance.getAllRecords();
+    _deviceArchive = buildDeviceArchive(_allHistory);
+
     // 历史日期可能不在最近 100 条里，按日期筛选时直接回数据库查。
     _all = _selectedDate == null
-        ? await DatabaseHelper.instance.getRecentRecords(limit: 100)
+        ? _allHistory.take(100).toList()
         : await DatabaseHelper.instance.getRecordsByDate(_selectedDate!);
     _applyFilter();
     notifyListeners();

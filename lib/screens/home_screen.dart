@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../models/location_record.dart';
 import 'bluetooth_diagnostics_screen.dart';
+import 'device_archive_screen.dart';
 import '../providers/location_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/device_snapshot.dart';
+import '../services/map_launcher.dart';
 import '../widgets/glass_card.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -57,6 +58,52 @@ class HomeScreen extends StatelessWidget {
                   onChanged: settings.setRecordOnForeground,
                 ),
               ],
+            ),
+          ),
+
+          GlassCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const DeviceArchiveScreen(),
+                  ),
+                );
+              },
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: const Color(0x9FF4FFFB),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white),
+                    ),
+                    child: const Icon(Icons.devices_other,
+                        size: 19, color: Color(0xFF1A7B6E)),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('设备档案',
+                            style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: kInk)),
+                        SizedBox(height: 3),
+                        Text('按设备查看最后一次出现的时间和地点',
+                            style: TextStyle(fontSize: 11, color: kInkSoft)),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, size: 18, color: kMint),
+                ],
+              ),
             ),
           ),
 
@@ -164,7 +211,7 @@ class HomeScreen extends StatelessWidget {
     return GlassCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: GestureDetector(
-        onTap: () => record.hasCoordinates ? _openMap(context, record) : null,
+        onTap: () => openAmap(context, record),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -265,24 +312,4 @@ class HomeScreen extends StatelessWidget {
     location.selectDate(picked);
   }
 
-  /// 只用高德：Web URI 支持 coordinate=wgs84，由高德把 GPS 原始坐标纠偏到 GCJ-02。
-  /// callnative=1 会尝试调起高德 App；未安装时留在高德网页，绝不回退 Google Maps。
-  Future<void> _openMap(BuildContext context, LocationRecord record) async {
-    final uri = Uri.parse(
-      'https://uri.amap.com/marker'
-      '?position=${record.longitude},${record.latitude}'
-      '&name=${Uri.encodeComponent('断连位置')}'
-      '&src=hyperos4_tracker'
-      '&coordinate=wgs84'
-      '&callnative=1',
-    );
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('无法打开高德地图，请检查浏览器或高德地图是否安装')),
-      );
-    }
-  }
 }

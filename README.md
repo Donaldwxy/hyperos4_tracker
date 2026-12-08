@@ -48,7 +48,7 @@ App 只负责一件事：**把断连现场保存成一条记录**。
 - `AppLifecycleState.resumed`（切回前台）触发一次记录；
 - 2 秒内不重复触发，避免冷启动和 resumed 各记一条；
 - 「切换前台自动记录」开关是总开关，关掉后自动路径不再记录，底部手动按钮仍可用；
-- 「10 秒无操作自动退出」默认关闭；打开后，**记录流程结束后才开始倒计时**，诊断页停留期间暂停退出。
+- 「10 秒无操作自动退出」默认关闭；打开后，**记录流程结束后才开始倒计时**，诊断页和设备档案页停留期间暂停退出。
 
 ### 2. 定位可靠性：先落库，再精修，绝不永久卡死
 
@@ -101,9 +101,21 @@ Dart 侧通过 `MethodChannel('com.wxy.hyperos4_tracker/bluetooth')` 调 Android
 
 诊断页打开时暂停自动退出，避免用户还没看完就被杀进程。
 
+### 5. 设备档案：按设备查「最后一次出现在哪里」
+
+首页的「设备档案」卡片把**全部历史记录**按蓝牙设备聚合，回答一个更直接的问题：**我这只耳机最后一次连着手机是什么时候、在哪里？**
+
+实现要点：
+
+- `DatabaseHelper.getAllRecords()` 读取全部记录，不受首页「最近 100 条」和日期筛选限制；
+- `buildDeviceArchive()` 用与首页记录卡相同的判定：某设备在较早记录里存在、在当前记录里消失，就在当前记录上生成一条「已断开」事件；
+- 每台设备展示最后连接时间、最后断开时间、连接/断开次数；点进去是这台设备的完整时间线，每条都能跳高德；
+- 设备名优先用较新快照里的名字，较新快照没带名字时用较旧记录补上；
+- 档案页和详情页同样暂停 10 秒自动退出。
+
 关于「蓝牙强度 App 能看到设备」：那些 App 用的是 `BluetoothLeScanner.startScan()`，扫的是附近广播包，只能说明「设备存在」，不能回答「手机此刻连着谁」。本 App 不把扫描结果当作连接列表。
 
-### 5. 地图：只用高德，彻底移除 Google Maps
+### 6. 地图：只用高德，彻底移除 Google Maps
 
 - 没有 Google Maps 回退，也没有国内/海外切换；
 - 固定使用高德 Web URI：
@@ -111,7 +123,7 @@ Dart 侧通过 `MethodChannel('com.wxy.hyperos4_tracker/bluetooth')` 调 Android
 - `coordinate=wgs84` 让高德把 GPS 原始坐标纠偏到 GCJ-02，避免中国大陆偏移；
 - 装了高德 App 会直接调起，没装则打开高德网页，仍然不会跳 Google。
 
-### 6. 数据与界面
+### 7. 数据与界面
 
 - sqflite 数据库 v2，新增 `devices_json`、`location_source`、`position_time`；v1 旧库通过 `ALTER TABLE` 兼容；
 - 按日期保留：**每天最多 50 条**，同一天超出时删除更早的记录，历史日期不会清空；按日期筛选时直接查数据库，可查看任意历史日期；
@@ -144,10 +156,13 @@ Dart 侧通过 `MethodChannel('com.wxy.hyperos4_tracker/bluetooth')` 调 Android
 | `lib/providers/location_provider.dart` | 断连记录主流程：缓存优先 + 精修 + 硬超时 + 权限只检查 |
 | `lib/providers/settings_provider.dart` | 两个开关 + 坐标精度；地图固定中文高德 |
 | `lib/services/device_snapshot.dart` | 设备快照与诊断数据的 MethodChannel 封装 |
-| `lib/services/app_runtime.dart` | 诊断页活跃状态，暂停自动退出 |
-| `lib/database_helper.dart` | sqflite v2 表结构、迁移、查询、清理 |
+| `lib/services/map_launcher.dart` | 高德地图跳转（首页与设备档案共用，无 Google 回退） |
+| `lib/services/app_runtime.dart` | 诊断页 / 设备档案页活跃状态，暂停自动退出 |
+| `lib/database_helper.dart` | sqflite v2 表结构、迁移、查询、清理、全量读取 |
 | `lib/models/location_record.dart` | 记录模型，含设备快照 JSON 与定位来源 |
-| `lib/screens/home_screen.dart` | 记录列表、设备标签、已断开对比、仅高德跳转 |
+| `lib/models/device_archive.dart` | 设备档案聚合：按设备生成连接/断开事件时间线 |
+| `lib/screens/home_screen.dart` | 记录列表、设备标签、已断开对比、设备档案入口 |
+| `lib/screens/device_archive_screen.dart` | 设备档案列表与单设备时间线 |
 | `lib/screens/bluetooth_diagnostics_screen.dart` | 蓝牙诊断页 |
 | `lib/widgets/glass_card.dart` | HyperOS 4 柔光玻璃组件 |
 | `android/app/src/main/kotlin/.../MainActivity.kt` | 原生蓝牙读取、三层兜底、诊断与 BLE 扫描通道 |
@@ -186,7 +201,8 @@ SHA256: f202b12f0bf64f11ea8149638eaa3c29d3dce39002c678a7c35ac04ba94d4733
 2. 授予定位权限；
 3. 授予「附近的设备」/ `BLUETOOTH_CONNECT` 权限；
 4. 确认「切换前台自动记录」开关是打开状态；
-5. 之后自动化任务拉起 App 时，不会再弹权限框。
+5. 之后自动化任务拉起 App 时，不会再弹权限框；
+6. 想按设备查最后出现地点，点首页「设备档案」。
 
 权限说明：
 
@@ -206,6 +222,8 @@ SHA256: f202b12f0bf64f11ea8149638eaa3c29d3dce39002c678a7c35ac04ba94d4733
 - 升级前的旧记录没有设备快照，无法补采；只有升级后的新记录才包含设备信息。
 - 连续断连若发生在 2 秒去重窗口内，只会留下一条记录。
 - 缓存位置会标注「缓存位置」，但暂不显示缓存年龄。
+- 记录坐标是**手机当时的位置**，不是蓝牙设备自身的位置；设备放在盒里休眠断连、而人已走远时，坐标会偏离设备实际所在处。
+- 「已断开」是相邻两条记录做差集推断出来的，不是系统直接回报的断连设备；如果整段断连窗口内一次记录都没有，就无法推断。
 - HyperOS 对自动化拉起和后台定位仍可能有额外限制，需按机型真机验证。
 
 ---
