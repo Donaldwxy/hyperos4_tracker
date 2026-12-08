@@ -115,7 +115,7 @@ class HomeScreen extends StatelessWidget {
                 ? location.records[index + 1]
                 : null;
             return _recordCard(
-                record, previous, index + 1, settings.gpsPrecision, location);
+                context, record, previous, index + 1, settings.gpsPrecision, location);
           }),
         ],
       ),
@@ -131,6 +131,7 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _recordCard(
+    BuildContext context,
     LocationRecord record,
     LocationRecord? previous,
     int index,
