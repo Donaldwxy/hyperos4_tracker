@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/location_record.dart';
+import 'bluetooth_diagnostics_screen.dart';
 import '../providers/location_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/device_snapshot.dart';
@@ -27,6 +28,13 @@ class HomeScreen extends StatelessWidget {
         actions: [
           _icon(Icons.my_location, '记录', () => location.record()),
           _icon(Icons.calendar_today, '按日期', () => _pickDate(context)),
+          _icon(Icons.bluetooth, '蓝牙诊断', () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const BluetoothDiagnosticsScreen(),
+              ),
+            );
+          }),
         ],
       ),
       body: ListView(

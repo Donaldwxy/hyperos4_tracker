@@ -5,8 +5,12 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -14,82 +18,250 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.wxy.hyperos4_tracker/bluetooth"
+        private const val REQ_SCAN = 1001
+        private var pendingScanResult: MethodChannel.Result? = null
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
-                if (call.method == "getConnectedDevices") {
-                    result.success(readConnectedDevices())
-                } else {
-                    result.notImplemented()
+                when (call.method) {
+                    "getConnectedDevices" -> result.success(readConnectedDevices())
+                    "diagnose" -> result.success(diagnose())
+                    "scanNearby" -> scanNearby(result)
+                    else -> result.notImplemented()
                 }
             }
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_SCAN) return
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            pendingScanResult?.success(listOf("PERMISSION_DENIED"))
+            pendingScanResult = null
+            return
+        }
+        doBleScan { lines ->
+            pendingScanResult?.success(lines)
+            pendingScanResult = null
+        }
+    }
+
     /**
-     * 读取「当前仍连接在系统上的」蓝牙设备。
-     *
-     * 注意：flutter_blue_plus 的 systemDevices() 底层调用
-     * BluetoothManager.getConnectedDevices(BluetoothProfile.GATT)，只能看到 BLE GATT 设备，
-     * 看不到 HUAWEI FreeBuds 这类经典蓝牙音频设备。这里遍历所有常见 profile 补齐。
-     *
-     * 只读取，不申请权限、不扫描、不连接。权限未授予时返回空列表，避免自动化拉起时弹窗卡住。
+     * 断连现场快照：只读「当前仍连接在系统上的」设备。
+     * 不改权限模型、不扫描、不弹框，权限缺失时返回空列表。
      */
     private fun readConnectedDevices(): List<Map<String, String>> {
-        if (!hasBluetoothPermission()) return emptyList()
-
+        if (!hasConnectPermission()) return emptyList()
         val manager = getSystemService(BluetoothManager::class.java) ?: return emptyList()
         val adapter = manager.adapter ?: return emptyList()
         if (!adapter.isEnabled) return emptyList()
 
-        val profiles = mutableListOf<Int>().apply {
-            add(BluetoothProfile.HEADSET)      // 1  免提/通话
-            add(BluetoothProfile.A2DP)         // 2  音乐/耳机
-            add(BluetoothProfile.GATT)         // 7  BLE
-            add(BluetoothProfile.GATT_SERVER)  // 8  BLE Server
-            add(BluetoothProfile.SAP)          // 10 SIM Access
-            add(BluetoothProfile.HID_DEVICE)   // 19 键鼠/手表
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                add(BluetoothProfile.HEARING_AID) // 21 助听器
-            }
-            if (Build.VERSION.SDK_INT >= 33) {
-                add(BluetoothProfile.LE_AUDIO)    // 22 LE Audio
-            }
+        val profiles = linkedMapOf<String, Int>()
+        profiles["HEADSET"] = BluetoothProfile.HEADSET
+        profiles["A2DP"] = BluetoothProfile.A2DP
+        profiles["GATT"] = BluetoothProfile.GATT
+        profiles["GATT_SERVER"] = BluetoothProfile.GATT_SERVER
+        profiles["SAP"] = BluetoothProfile.SAP
+        profiles["HID_DEVICE"] = BluetoothProfile.HID_DEVICE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            profiles["HEARING_AID"] = BluetoothProfile.HEARING_AID
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            profiles["LE_AUDIO"] = BluetoothProfile.LE_AUDIO
         }
 
         val merged = LinkedHashMap<String, Map<String, String>>()
-        for (profile in profiles) {
+        for ((_, profile) in profiles) {
             val devices: List<BluetoothDevice> = try {
                 manager.getConnectedDevices(profile) ?: emptyList()
             } catch (_: Throwable) {
-                // 某些 profile 在部分机型上不支持，直接跳过。
                 emptyList()
             }
             for (device in devices) {
-                val address = try {
-                    device.address
-                } catch (_: Throwable) {
-                    continue
-                }
-                if (address.isBlank()) continue
-                val name = try {
-                    device.name ?: ""
-                } catch (_: Throwable) {
-                    ""
-                }
+                val address = safeAddress(device) ?: continue
                 merged.putIfAbsent(
                     address,
-                    mapOf("address" to address, "name" to name)
+                    mapOf("address" to address, "name" to safeName(device))
                 )
             }
         }
-
         return merged.values.sortedBy { it["name"].orEmpty() }
     }
 
-    private fun hasBluetoothPermission(): Boolean {
+    /**
+     * 诊断：把 Android 实际暴露的每一层蓝牙数据原样导出为文本。
+     * 全部值都是 String，避免跨平台嵌套 Map 的类型转换问题。
+     */
+    private fun diagnose(): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        out["sdk"] = Build.VERSION.SDK_INT.toString()
+        out["device"] = "${Build.MANUFACTURER} ${Build.MODEL}"
+
+        val connectGranted = hasConnectPermission()
+        out["connectPermission"] = if (connectGranted) "已授予" else "未授予"
+        val scanGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            checkSelfPermission(Manifest.permission.BLUETOOTH_ADMIN) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+        out["scanPermission"] = if (scanGranted) "已授予" else "未授予（点下方按钮申请）"
+
+        val manager = getSystemService(BluetoothManager::class.java)
+        val adapter = manager?.adapter
+        out["adapter"] = when {
+            manager == null -> "无 BluetoothManager"
+            adapter == null -> "无蓝牙适配器"
+            !adapter.isEnabled -> "已关闭"
+            else -> "已开启"
+        }
+
+        if (manager == null || adapter == null || !adapter.isEnabled || !connectGranted) {
+            out["connectedProfiles"] = "（蓝牙关闭或权限未授予，无法读取）"
+            out["bondedDevices"] = "（同上）"
+            return out
+        }
+
+        val profiles = linkedMapOf<String, Int>()
+        profiles["HEADSET"] = BluetoothProfile.HEADSET
+        profiles["A2DP"] = BluetoothProfile.A2DP
+        profiles["GATT"] = BluetoothProfile.GATT
+        profiles["GATT_SERVER"] = BluetoothProfile.GATT_SERVER
+        profiles["SAP"] = BluetoothProfile.SAP
+        profiles["HID_DEVICE"] = BluetoothProfile.HID_DEVICE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            profiles["HEARING_AID"] = BluetoothProfile.HEARING_AID
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            profiles["LE_AUDIO"] = BluetoothProfile.LE_AUDIO
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            profiles["LE_AUDIO_GROUP"] = 23
+        }
+
+        val profileLines = ArrayList<String>()
+        for ((label, profile) in profiles) {
+            val devices: List<BluetoothDevice> = try {
+                manager.getConnectedDevices(profile) ?: emptyList()
+            } catch (e: Throwable) {
+                profileLines.add("$label: 不支持 (${e.javaClass.simpleName})")
+                continue
+            }
+            if (devices.isEmpty()) {
+                profileLines.add("$label: 0 台")
+            } else {
+                for (device in devices) {
+                    profileLines.add("$label: ${safeName(device)} [${safeAddress(device)}]")
+                }
+            }
+        }
+        out["connectedProfiles"] = profileLines.joinToString("\n")
+
+        val bonded: List<BluetoothDevice> = try {
+            adapter.bondedDevices?.toList() ?: emptyList()
+        } catch (e: Throwable) {
+            emptyList()
+        }
+        val bondLines = ArrayList<String>()
+        if (bonded.isEmpty()) {
+            bondLines.add("（配对列表为空）")
+        } else {
+            for (device in bonded) {
+                bondLines.add("${safeName(device)}  [${safeAddress(device)}]")
+                bondLines.add("  bond=${bondStateText(device.bondState)}")
+                bondLines.add(
+                    "  A2DP=${stateText(manager, device, BluetoothProfile.A2DP)} " +
+                        "HEADSET=${stateText(manager, device, BluetoothProfile.HEADSET)} " +
+                        "GATT=${stateText(manager, device, BluetoothProfile.GATT)}"
+                )
+                val leAudio = if (Build.VERSION.SDK_INT >= 33) {
+                    stateText(manager, device, BluetoothProfile.LE_AUDIO)
+                } else {
+                    "n/a(API<33)"
+                }
+                bondLines.add("  LE_AUDIO=$leAudio  reflect=${reflectConnected(device)}")
+            }
+        }
+        out["bondedDevices"] = bondLines.joinToString("\n")
+        return out
+    }
+
+    /** 诊断专用：申请「附近设备」权限后 BLE 扫描 6 秒，返回带 RSSI 的设备。 */
+    private fun scanNearby(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingScanResult = result
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_SCAN), REQ_SCAN)
+            return
+        }
+        doBleScan { lines -> result.success(lines) }
+    }
+
+    private fun doBleScan(onDone: (List<String>) -> Unit) {
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+        val scanner = try {
+            adapter?.bluetoothLeScanner
+        } catch (_: Throwable) {
+            null
+        }
+        if (scanner == null) {
+            onDone(listOf("（无 BLE 扫描器）"))
+            return
+        }
+
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun finish(lines: List<String>) {
+            if (finished.compareAndSet(false, true)) onDone(lines)
+        }
+
+        val found = LinkedHashMap<String, String>()
+        val callback = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val address = safeAddress(result.device) ?: return
+                val name = safeName(result.device)
+                found.putIfAbsent(
+                    address,
+                    "$name  [$address]  RSSI=${result.rssi}dBm"
+                )
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                finish(listOf("扫描失败 errorCode=$errorCode"))
+            }
+        }
+
+        try {
+            scanner.startScan(callback)
+        } catch (e: Throwable) {
+            finish(listOf("启动扫描失败: ${e.javaClass.simpleName}"))
+            return
+        }
+
+        Handler(Looper.getMainLooper()).postDelayed({
+            try {
+                scanner.stopScan(callback)
+            } catch (_: Throwable) {
+            }
+            finish(
+                if (found.isEmpty()) listOf("（6 秒内未扫到设备）")
+                else found.values.toList()
+            )
+        }, 6000)
+    }
+
+    private fun hasConnectPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
                 PackageManager.PERMISSION_GRANTED
@@ -97,5 +269,49 @@ class MainActivity : FlutterActivity() {
             checkSelfPermission(Manifest.permission.BLUETOOTH) ==
                 PackageManager.PERMISSION_GRANTED
         }
+    }
+
+    private fun safeAddress(device: BluetoothDevice): String? = try {
+        device.address.takeIf { it.isNotBlank() }
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun safeName(device: BluetoothDevice): String = try {
+        device.name?.takeIf { it.isNotBlank() } ?: "(无名称)"
+    } catch (_: Throwable) {
+        "(读取失败)"
+    }
+
+    private fun bondStateText(state: Int): String = when (state) {
+        BluetoothDevice.BOND_BONDED -> "BONDED 已配对"
+        BluetoothDevice.BOND_BONDING -> "BONDING"
+        BluetoothDevice.BOND_NONE -> "NONE 未配对"
+        else -> "unknown($state)"
+    }
+
+    private fun stateText(
+        manager: BluetoothManager,
+        device: BluetoothDevice,
+        profile: Int
+    ): String = try {
+        when (manager.getConnectionState(device, profile)) {
+            BluetoothProfile.STATE_CONNECTED -> "CONNECTED"
+            BluetoothProfile.STATE_CONNECTING -> "CONNECTING"
+            BluetoothProfile.STATE_DISCONNECTED -> "disconnected"
+            BluetoothProfile.STATE_DISCONNECTING -> "DISCONNECTING"
+            else -> "?"
+        }
+    } catch (e: Throwable) {
+        "n/a(${e.javaClass.simpleName})"
+    }
+
+    private fun reflectConnected(device: BluetoothDevice): String = try {
+        val method = BluetoothDevice::class.java.getDeclaredMethod("isConnected")
+        method.isAccessible = true
+        val value = method.invoke(device) as Boolean
+        if (value) "TRUE" else "false"
+    } catch (e: Throwable) {
+        "blocked(${e.javaClass.simpleName})"
     }
 }

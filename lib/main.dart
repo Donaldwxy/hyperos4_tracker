@@ -10,6 +10,7 @@ import 'database_helper.dart';
 import 'providers/location_provider.dart';
 import 'providers/settings_provider.dart';
 import 'screens/home_screen.dart';
+import 'services/app_runtime.dart';
 import 'widgets/glass_card.dart';
 
 Future<void> main() async {
@@ -102,8 +103,10 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   void _armTimer() {
     _exitTimer?.cancel();
+    // 诊断页停留期间不自动退出，否则用户还没看完就被杀进程。
+    if (AppRuntime.diagnosticsActive) return;
     _exitTimer = Timer(const Duration(seconds: 10), () {
-      if (mounted) exit(0);
+      if (mounted && !AppRuntime.diagnosticsActive) exit(0);
     });
   }
 

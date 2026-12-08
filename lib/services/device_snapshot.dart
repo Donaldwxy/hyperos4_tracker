@@ -60,6 +60,33 @@ class DeviceSnapshot {
   static const MethodChannel _channel =
       MethodChannel('com.wxy.hyperos4_tracker/bluetooth');
 
+  /// 诊断：读取原生侧导出的各层蓝牙信息（全部为字符串，避免嵌套类型转换）。
+  /// 这是用户主动点开诊断页时调用，不会在自动化路径触发。
+  static Future<Map<String, String>> diagnose() async {
+    if (kIsWeb) return {'error': 'Web 不支持'};
+    try {
+      final raw = await _channel.invokeMapMethod<String, String>('diagnose');
+      return raw ?? {'error': '原生通道返回空'};
+    } on MissingPluginException {
+      return {'error': '原生蓝牙通道未就绪'};
+    } catch (e) {
+      return {'error': e.toString()};
+    }
+  }
+
+  /// 诊断：申请「附近设备」权限并扫描 6 秒，返回带 RSSI 的字符串列表。
+  static Future<List<String>> scanNearby() async {
+    if (kIsWeb) return const ['Web 不支持'];
+    try {
+      final raw = await _channel.invokeListMethod<String>('scanNearby');
+      return raw ?? const ['原生通道返回空'];
+    } on MissingPluginException {
+      return const ['原生蓝牙通道未就绪'];
+    } catch (e) {
+      return [e.toString()];
+    }
+  }
+
   static Future<DeviceSnapshot> capture() async {
     if (kIsWeb) {
       return const DeviceSnapshot(devices: [], error: 'Web 不支持');

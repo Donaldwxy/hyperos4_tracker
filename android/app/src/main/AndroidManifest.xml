@@ -7,12 +7,14 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!--
-      蓝牙：本项目只读取「已配对/已连接」设备，不扫描周围设备。
-      Android 12+ 读已配对设备只需 BLUETOOTH_CONNECT。
-      不声明 BLUETOOTH_SCAN，也不需要“附近设备”扫描权限。
-      这正是旧代码卡住的根因之一：它把扫描与连接权限混在一起，还漏了运行时申请。
+      蓝牙：断连记录只读「已连接」设备，需 BLUETOOTH_CONNECT。
+      BLUETOOTH_SCAN 仅供诊断页的「扫描附近设备」按钮使用（用户主动点击才弹框），
+      不参与任何自动化记录路径，避免旧代码「扫描与连接权限混用 + 静默拉起弹框卡死」的问题。
     -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- 仅诊断页的「扫描附近设备」按钮使用；自动化记录路径不会触发扫描弹框 -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
 
