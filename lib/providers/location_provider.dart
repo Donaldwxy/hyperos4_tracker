@@ -12,6 +12,9 @@ import '../services/device_snapshot.dart';
 /// 断连记录：触发瞬间抓「连接中设备快照」+ 缓存位置，立即落库；
 /// 再用系统 LocationManager 尝试精修同一条记录。
 class LocationProvider with ChangeNotifier {
+  /// 每天最多保留 50 条；超过时删除当日更早的记录，历史日期不清空。
+  static const int maxRecordsPerDay = 50;
+
   List<LocationRecord> _all = [];
   List<LocationRecord> _filtered = [];
   DateTime? _selectedDate;
@@ -27,15 +30,17 @@ class LocationProvider with ChangeNotifier {
   bool get hasPendingRecord => _active != null;
 
   Future<void> load() async {
-    _all = await DatabaseHelper.instance.getRecentRecords(limit: 100);
+    // 历史日期可能不在最近 100 条里，按日期筛选时直接回数据库查。
+    _all = _selectedDate == null
+        ? await DatabaseHelper.instance.getRecentRecords(limit: 100)
+        : await DatabaseHelper.instance.getRecordsByDate(_selectedDate!);
     _applyFilter();
     notifyListeners();
   }
 
-  void selectDate(DateTime? date) {
+  Future<void> selectDate(DateTime? date) async {
     _selectedDate = date;
-    _applyFilter();
-    notifyListeners();
+    await load();
   }
 
   void _applyFilter() {
@@ -101,7 +106,7 @@ class LocationProvider with ChangeNotifier {
           positionTime: cached?.timestamp.toIso8601String(),
         ),
       );
-      await _trimToTen();
+      await _trimToDailyLimit();
       await load();
 
       if (permissionError != null) {
@@ -178,18 +183,34 @@ class LocationProvider with ChangeNotifier {
   static String _clean(Object e) =>
       e.toString().replaceAll('Exception: ', '').replaceAll('TimeoutException', '定位超时');
 
-  Future<void> _trimToTen() async {
+  /// 按天限量：同一天保留最新 50 条，超出部分按时间从旧到新删除。
+  /// 不跨天删除，因此历史日期会一直保留，可随时用日历筛选查看。
+  Future<void> _trimToDailyLimit() async {
     final db = await DatabaseHelper.instance.database;
     final rows = await db.query(
       'records',
-      columns: ['id'],
+      columns: ['id', 'timestamp'],
       orderBy: 'timestamp DESC, id DESC',
     );
-    if (rows.length <= 10) return;
-    final stale = rows.skip(10).map((r) => r['id'] as int).toList();
-    for (final id in stale) {
-      await db.delete('records', where: 'id = ?', whereArgs: [id]);
+
+    final counts = <String, int>{};
+    final stale = <int>[];
+    for (final row in rows) {
+      final timestamp = (row['timestamp'] as String?) ?? '';
+      final day = timestamp.length >= 10 ? timestamp.substring(0, 10) : '';
+      final count = (counts[day] ?? 0) + 1;
+      counts[day] = count;
+      if (count > maxRecordsPerDay) {
+        stale.add(row['id'] as int);
+      }
     }
+    if (stale.isEmpty) return;
+
+    final batch = db.batch();
+    for (final id in stale) {
+      batch.delete('records', where: 'id = ?', whereArgs: [id]);
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<void> clearAll() async {
