@@ -88,12 +88,16 @@ class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   void _triggerRecord() {
+    final settings = context.read<SettingsProvider>();
+    // 「切换前台自动记录」是总开关；关掉后冷启动与切前台都不再自动记录，
+    // 底部手动记录按钮仍可使用。
+    if (!settings.recordOnForegroundEnabled) return;
+
     final now = DateTime.now();
     // 2 秒去重：避免冷启动时 postFrameCallback 与 resumed 各记一次。
     if (now.difference(_lastTriggerAt) < const Duration(seconds: 2)) return;
     _lastTriggerAt = now;
 
-    final settings = context.read<SettingsProvider>();
     final pending = context.read<LocationProvider>().record(showErrors: false);
     pending.whenComplete(() {
       if (!mounted) return;
