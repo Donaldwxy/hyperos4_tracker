@@ -25,7 +25,8 @@ App 立刻保存：系统缓存位置 + 当时连接中的蓝牙设备快照
 | --- | --- |
 | `lib/main.dart` | App 壳：生命周期触发、记录完成后才启动 10 秒退出 |
 | `lib/providers/location_provider.dart` | 断连记录主流程：缓存优先 + 精修 + 硬超时 |
-| `lib/services/device_snapshot.dart` | 连接中设备快照（Android 原生通道） |
+| `lib/services/device_snapshot.dart` | 连接中设备快照 + 诊断数据读取（Android 原生通道） |
+| `lib/screens/bluetooth_diagnostics_screen.dart` | 蓝牙诊断页：展示系统实际暴露的四层蓝牙数据 |
 | `lib/providers/settings_provider.dart` | 两个开关 + 精度 |
 | `lib/database_helper.dart` | sqflite v2：记录含 `devices_json` / `location_source` |
 | `lib/screens/home_screen.dart` | 记录列表：坐标 + 连接设备 + 与上次对比的「已断开」；仅高德地图 |
@@ -34,6 +35,7 @@ App 立刻保存：系统缓存位置 + 当时连接中的蓝牙设备快照
 | `android/app/src/main/AndroidManifest.xml` | 定位 / 蓝牙权限声明 |
 | `design/hyperos4-location-mockup.html` / `.png` | 单页效果图 |
 | `docs/DEVICE_SNAPSHOT.md` | 设备快照的实现与边界 |
+| `docs/BLUETOOTH_DIAGNOSTICS.md` | 耳机/手表看不到的根因与诊断面板用法 |
 | `docs/LOCATION_RELIABILITY.md` | 定位长期失败的根因与修复 |
 | `docs/REPOSITORY_ANALYSIS.md` | 两个旧仓库的历史梳理与污染点 |
 | `docs/APP_UNDERSTANDING.md` | App 定位、数据、交互理解 |

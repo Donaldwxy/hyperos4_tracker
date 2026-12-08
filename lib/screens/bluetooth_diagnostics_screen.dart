@@ -17,7 +17,7 @@ class BluetoothDiagnosticsScreen extends StatefulWidget {
 class _BluetoothDiagnosticsScreenState
     extends State<BluetoothDiagnosticsScreen> {
   Map<String, String>? _info;
-  List<String>? _scan;
+  List<String>? _scanResult;
   bool _scanning = false;
 
   static const _order = [
@@ -65,7 +65,7 @@ class _BluetoothDiagnosticsScreenState
     final result = await DeviceSnapshot.scanNearby();
     if (!mounted) return;
     setState(() {
-      _scan = result;
+      _scanResult = result;
       _scanning = false;
     });
   }
@@ -83,7 +83,7 @@ class _BluetoothDiagnosticsScreenState
             style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: kInk)),
       ),
       body: info == null
-          const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator())
           : _buildContent(info),
     );
   }
@@ -133,11 +133,11 @@ class _BluetoothDiagnosticsScreenState
                 '蓝牙强度类 App 用的就是这一层：扫附近正在广播的设备。它能证明"设备存在"，但不能证明"手机此刻连着它"。',
                 style: TextStyle(fontSize: 11.5, color: kInkSoft, height: 1.6),
               ),
-              if (_scan != null) ...[
+              if (_scanResult != null) ...[
                 const SizedBox(height: 12),
                 const Divider(height: 1),
                 const SizedBox(height: 10),
-                for (final line in _scan!) _scanLine(line),
+                for (final line in _scanResult!) _scanLine(line),
               ],
             ],
           ),
