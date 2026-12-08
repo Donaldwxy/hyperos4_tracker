@@ -11,19 +11,31 @@ Android 把蓝牙信息分成四层，权限和可见性完全不同：
 | ③ BLE GATT 连接 | 小米手表、手环 | ❌ 系统级私有，第三方读不到 |
 | ④ 附近广播设备 | 蓝牙强度类 App 扫的东西 | ✅ 可读，但"附近"不等于"已连接" |
 
-## 两个现象的根因
+## 真机诊断结果（小米 23127PN0CC / HyperOS 4 / Android API 36）
 
-### 小米手表看不到 —— 系统限制，普通 App 无解
+用户回传的诊断页已经排除了权限问题：
 
-手表走 BLE GATT，连接由小米穿戴 App 持有。Android 8.0 起规定
-`getConnectedDevices(GATT)` 只返回**本 App 自己建立的** GATT 连接，
-别的 App 持有的连接一律不可见。这是隐私设计，除非系统签名或 root，无法绕过。
+- `BLUETOOTH_CONNECT`、`BLUETOOTH_SCAN` 均已授予；
+- 蓝牙适配器已开启；
+- `manager.getConnectedDevices(A2DP/HEADSET/SAP/HID/HEARING_AID/LE_AUDIO/...)`
+  在这台机器上统一抛 `IllegalStateException`，所以标准 API 不可依赖；
+- `GATT` 标准路径返回 0 台，但已配对设备里 **Xiaomi Watch S4、HUAWEI Sound Joy、
+  HUAWEI FreeBuds 5** 的隐藏 `BluetoothDevice.isConnected()` 返回 `TRUE`。
 
-### 耳机看不到 —— 三种可能，需要真机数据区分
+也就是说：**OS 内部维护着连接状态，只是没有通过公开标准 API 暴露给普通 App。**
+蓝牙强度类 App 扫的是广播层，不能据此判定"当前连接"。
 
-1. `BLUETOOTH_CONNECT` 权限没真正授予；
-2. 耳机走的是 **LE Audio**（`LE_AUDIO` / `LE_AUDIO_GROUP` profile），不走 A2DP；
-3. HyperOS 改了 `getConnectedDevices()` 的行为，返回空。
+## 修复策略：三层兜底
+
+`readConnectedDevices()` 现在按以下顺序合并设备，按 MAC 地址去重：
+
+1. `BluetoothManager.getConnectedDevices(profile)`：标准路径；
+2. `BluetoothAdapter.getConnectedDevices(profile)`：旧路径，部分 ROM 仍有效；
+3. 遍历 `getBondedDevices()`，用反射调用隐藏 `BluetoothDevice.isConnected()`
+   或 `getConnectionState()`，取系统内部判定为连接中的设备。
+
+第 3 层正是这次真机截图证明有效的路径；隐藏 API 属于 ROM 内部行为，
+不保证所有机型都可用，但在当前 HyperOS 4 上确实能补回手表和耳机。
 
 ## 诊断面板用法
 
@@ -33,7 +45,9 @@ App 首页右上角蓝牙图标 → 「蓝牙诊断」，页面展示：
 - **BLUETOOTH_CONNECT 权限**：是否真的授予；
 - **BLUETOOTH_SCAN 权限**：扫描权限状态；
 - **蓝牙适配器**：开关状态；
-- **各 Profile 当前连接**：逐个列出 A2DP / HEADSET / GATT / HID / HEARING_AID / LE_AUDIO / LE_AUDIO_GROUP 的实际返回；
+- **各 Profile 当前连接（标准 API）**：逐个列出 `BluetoothManager.getConnectedDevices()` 的实际返回；
+- **各 Profile 当前连接（旧 API 兜底）**：同一组 profile 走 `BluetoothAdapter.getConnectedDevices()` 的结果；
+- **隐藏 API 判定为连接中的设备**：反射 `isConnected()` / `getConnectionState()` 返回 TRUE 的设备；
 - **已配对设备 + 连接状态**：每台配对设备的 `bond` 状态、A2DP/HEADSET/GATT/LE_AUDIO 连接态，以及反射 `isConnected()` 是否可用；
 - **扫描附近蓝牙设备**：主动点按钮才申请扫描权限并扫 6 秒，列出带 RSSI 的设备。
 

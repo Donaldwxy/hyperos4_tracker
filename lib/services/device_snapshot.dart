@@ -8,8 +8,11 @@ import 'package:flutter/services.dart';
 /// 只取「当前仍连接在系统上的设备」，不取配对列表、不扫描附近设备。
 /// 断连的那一台不会出现在快照里，需要与上一条记录对比才能识别。
 ///
-/// 实现走 Android 原生 MethodChannel，遍历 A2DP / HEADSET / HID / HEARING_AID /
-/// LE_AUDIO / GATT 等 profile 的 BluetoothManager.getConnectedDevices()。
+/// 实现走 Android 原生 MethodChannel，依次尝试：
+/// 1. BluetoothManager.getConnectedDevices()（标准 API）；
+/// 2. BluetoothAdapter.getConnectedDevices()（旧 API 兜底）；
+/// 3. 已配对设备上反射 BluetoothDevice.isConnected() / getConnectionState()。
+/// HyperOS 4 实测第 1 层会抛异常、第 2/3 层仍能补全手表和耳机。
 /// 不用 flutter_blue_plus：它的 systemDevices() 底层只查 GATT，看不到经典蓝牙耳机。
 class ConnectedDevice {
   final String id;

@@ -27,6 +27,8 @@ class _BluetoothDiagnosticsScreenState
     'scanPermission',
     'adapter',
     'connectedProfiles',
+    'legacyConnectedProfiles',
+    'reflectConnectedDevices',
     'bondedDevices',
   ];
 
@@ -36,7 +38,9 @@ class _BluetoothDiagnosticsScreenState
     'connectPermission': 'BLUETOOTH_CONNECT 权限',
     'scanPermission': 'BLUETOOTH_SCAN 权限',
     'adapter': '蓝牙适配器',
-    'connectedProfiles': '各 Profile 当前连接',
+    'connectedProfiles': '各 Profile 当前连接（标准 API）',
+    'legacyConnectedProfiles': '各 Profile 当前连接（旧 API 兜底）',
+    'reflectConnectedDevices': '隐藏 API 判定为连接中的设备',
     'bondedDevices': '已配对设备 + 连接状态',
     'error': '读取失败',
   };
@@ -102,7 +106,7 @@ class _BluetoothDiagnosticsScreenState
         GlassCard(
           padding: const EdgeInsets.all(14),
           child: const Text(
-            '这里的数值是 Android 系统实际返回的内容。把整页截图发给我，就能判断是权限问题、设备走了 LE Audio、还是系统不开放连接状态。',
+            '这里的数值是 Android 系统实际返回的内容。HyperOS 上标准 API 可能显示“不支持”，请继续看旧 API 兜底和隐藏 API 两段；把整页截图发我即可判断根因。',
             style: TextStyle(fontSize: 12, color: kInkSoft, height: 1.6),
           ),
         ),

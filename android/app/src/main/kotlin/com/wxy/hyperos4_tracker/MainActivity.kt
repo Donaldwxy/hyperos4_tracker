@@ -80,27 +80,65 @@ class MainActivity : FlutterActivity() {
         }
 
         val merged = LinkedHashMap<String, Map<String, String>>()
+        fun add(device: BluetoothDevice) {
+            val address = safeAddress(device) ?: return
+            merged.putIfAbsent(
+                address,
+                mapOf("address" to address, "name" to safeName(device))
+            )
+        }
+
+        // 第一层：标准 API。HyperOS 4 上 getConnectedDevices(A2DP/HEADSET) 可能直接抛异常，
+        // 所以这里对每一层都单独捕获，失败也不影响其他层。
         for ((_, profile) in profiles) {
             val devices: List<BluetoothDevice> = try {
                 manager.getConnectedDevices(profile) ?: emptyList()
             } catch (_: Throwable) {
                 emptyList()
             }
-            for (device in devices) {
-                val address = safeAddress(device) ?: continue
-                merged.putIfAbsent(
-                    address,
-                    mapOf("address" to address, "name" to safeName(device))
-                )
+            devices.forEach { add(it) }
+        }
+
+        // 第二层：Deprecated 的 adapter.getConnectedDevices()。部分 ROM 上这条旧路径仍可用。
+        addLegacyConnectedDevices(adapter, profiles) { add(it) }
+
+        // 第三层：HyperOS 4 实测仍然有效的隐藏 API BluetoothDevice.isConnected()。
+        // 已配对设备里返回 TRUE 的，就是系统认为当前仍连着的设备（手表 / LE Audio 耳机常见）。
+        val bonded: List<BluetoothDevice> = try {
+            adapter.bondedDevices?.toList() ?: emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        bonded.forEach { device ->
+            if (isConnectedReflect(device) == true || connectionStateReflect(device) == 10) {
+                add(device)
             }
         }
+
         return merged.values.sortedBy { it["name"].orEmpty() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun addLegacyConnectedDevices(
+        adapter: BluetoothAdapter,
+        profiles: Map<String, Int>,
+        add: (BluetoothDevice) -> Unit
+    ) {
+        for ((_, profile) in profiles) {
+            val devices: List<BluetoothDevice> = try {
+                adapter.getConnectedDevices(profile) ?: emptyList()
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            devices.forEach(add)
+        }
     }
 
     /**
      * 诊断：把 Android 实际暴露的每一层蓝牙数据原样导出为文本。
      * 全部值都是 String，避免跨平台嵌套 Map 的类型转换问题。
      */
+    @Suppress("DEPRECATION")
     private fun diagnose(): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         out["sdk"] = Build.VERSION.SDK_INT.toString()
@@ -167,6 +205,25 @@ class MainActivity : FlutterActivity() {
         }
         out["connectedProfiles"] = profileLines.joinToString("\n")
 
+        // 旧路径：adapter.getConnectedDevices()，用来判断是不是只有 BluetoothManager 这一层被拦。
+        val legacyLines = ArrayList<String>()
+        for ((label, profile) in profiles) {
+            val devices: List<BluetoothDevice> = try {
+                adapter.getConnectedDevices(profile) ?: emptyList()
+            } catch (e: Throwable) {
+                legacyLines.add("$label: 不支持 (${e.javaClass.simpleName})")
+                continue
+            }
+            if (devices.isEmpty()) {
+                legacyLines.add("$label: 0 台")
+            } else {
+                devices.forEach {
+                    legacyLines.add("$label: ${safeName(it)} [${safeAddress(it)}]")
+                }
+            }
+        }
+        out["legacyConnectedProfiles"] = legacyLines.joinToString("\n")
+
         val bonded: List<BluetoothDevice> = try {
             adapter.bondedDevices?.toList() ?: emptyList()
         } catch (e: Throwable) {
@@ -193,6 +250,24 @@ class MainActivity : FlutterActivity() {
             }
         }
         out["bondedDevices"] = bondLines.joinToString("\n")
+
+        // 隐藏 API 的兜底结果：小米手表 / LE Audio 耳机常在这里才显示为 TRUE。
+        val reflectLines = ArrayList<String>()
+        for (device in bonded) {
+            val connected = isConnectedReflect(device)
+            val state = connectionStateReflect(device)
+            if (connected == true || state == 10) {
+                reflectLines.add(
+                    "${safeName(device)} [${safeAddress(device)}]  " +
+                        "isConnected=$connected  getConnectionState=$state"
+                )
+            }
+        }
+        out["reflectConnectedDevices"] = if (reflectLines.isEmpty()) {
+            "（隐藏 API 也未发现连接中设备）"
+        } else {
+            reflectLines.joinToString("\n")
+        }
         return out
     }
 
@@ -306,12 +381,27 @@ class MainActivity : FlutterActivity() {
         "n/a(${e.javaClass.simpleName})"
     }
 
-    private fun reflectConnected(device: BluetoothDevice): String = try {
+    private fun isConnectedReflect(device: BluetoothDevice): Boolean? = try {
         val method = BluetoothDevice::class.java.getDeclaredMethod("isConnected")
         method.isAccessible = true
-        val value = method.invoke(device) as Boolean
-        if (value) "TRUE" else "false"
-    } catch (e: Throwable) {
-        "blocked(${e.javaClass.simpleName})"
+        method.invoke(device) as? Boolean
+    } catch (_: Throwable) {
+        null
     }
+
+    /** 部分设备提供隐藏的 getConnectionState()，返回 10 = STATE_CONNECTED。 */
+    private fun connectionStateReflect(device: BluetoothDevice): Int? = try {
+        val method = BluetoothDevice::class.java.getDeclaredMethod("getConnectionState")
+        method.isAccessible = true
+        method.invoke(device) as? Int
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun reflectConnected(device: BluetoothDevice): String =
+        when (val value = isConnectedReflect(device)) {
+            true -> "TRUE"
+            false -> "false"
+            null -> "blocked"
+        }
 }
